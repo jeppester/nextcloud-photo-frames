@@ -38,6 +38,10 @@ class PhotoFrameService
 
   public function getCurrentFrameFile(): ?FrameFileWithNode
   {
+    // Access is checked on save, but a share can be revoked afterwards
+    if (!$this->ownerCanAccessAlbum()) {
+      return null;
+    }
 
     $latestEntry = $this->entryMapper->getLatestEntry($this->frame->getId());
 
@@ -61,6 +65,11 @@ class PhotoFrameService
     $entry = $this->entryMapper->createEntry($pickedFrameFile->getFileId(), $this->frame->getId());
     $pickedFrameFile->setExpiresAt($this->getEntryExpiry($entry));
     return $pickedFrameFile;
+  }
+
+  private function ownerCanAccessAlbum(): bool
+  {
+    return $this->frameMapper->validAlbumForUser($this->frame->getUserUid(), $this->frame->getAlbumId()) !== null;
   }
 
   private function entryExpired(Entry $entry): bool
