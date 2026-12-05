@@ -322,8 +322,6 @@ class PageController extends Controller
         return new NotFoundResponse();
       }
 
-      $node = $service->getFrameFileNode($frameFile);
-
       $headers = [
         'X-Photo-Timestamp' => $frameFile->getCapturedAtTimestamp(),
         'X-Frame-Rotation-Unit' => $frame->getRotationUnit(),
@@ -336,7 +334,7 @@ class PageController extends Controller
       if ($method === 'HEAD') {
         return new Response(200, $headers);
       } else {
-        $preview = $this->preview->getPreview($node, 2560, height: 2560);
+        $preview = $this->preview->getPreview($frameFile->getNode(), 2560, height: 2560);
         return new FileDisplayResponse($preview, 200, $headers);
       }
     } catch (Exception $error) {

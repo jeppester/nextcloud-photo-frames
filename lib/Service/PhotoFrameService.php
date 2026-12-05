@@ -8,6 +8,7 @@ use OCA\PhotoFrames\Db\Entry;
 use OCA\PhotoFrames\Db\EntryMapper;
 use OCA\PhotoFrames\Db\Frame;
 use OCA\PhotoFrames\Db\FrameFile;
+use OCA\PhotoFrames\Db\FrameFileWithNode;
 use OCA\PhotoFrames\Db\FrameMapper;
 use OCP\Files\IRootFolder;
 use OCP\Files\Node;
@@ -35,32 +36,21 @@ class PhotoFrameService
     $this->frame = $frame;
   }
 
-  public function getLastFrameFile(): ?FrameFile
+  public function getCurrentFrameFile(): ?FrameFileWithNode
   {
+
     $latestEntry = $this->entryMapper->getLatestEntry($this->frame->getId());
-    if ($latestEntry) {
-      return $this->getFrameFileById($this->frame, $latestEntry->getFileId());
-    }
-
-    $frameFile = $this->pickNewFrameFile();
-    $this->entryMapper->createEntry($frameFile->getFileId(), $this->frame->getId());
-
-    return $frameFile;
-  }
-
-  public function getCurrentFrameFile(): ?FrameFile
-  {
-    $latestFrameFile = null;
-    $latestEntry = $this->entryMapper->getLatestEntry($this->frame->getId());
-
 
     if ($latestEntry && !$this->entryExpired($latestEntry)) {
       $latestFrameFile = $this->getFrameFileById($this->frame, $latestEntry->getFileId());
-    }
+      $latestNode = $latestFrameFile ? $this->getFrameFileNode($latestFrameFile) : null;
 
-    if ($latestFrameFile) {
-      $latestFrameFile->setExpiresAt($this->getEntryExpiry($latestEntry));
-      return $latestFrameFile;
+      // Skip the current photo if its file can no longer be reached
+      if ($latestFrameFile && $latestNode) {
+        $currentFrameFile = new FrameFileWithNode($latestFrameFile, $latestNode);
+        $currentFrameFile->setExpiresAt($this->getEntryExpiry($latestEntry));
+        return $currentFrameFile;
+      }
     }
 
     $pickedFrameFile = $this->pickNewFrameFile();
@@ -137,7 +127,7 @@ class PhotoFrameService
     return $rotationTime;
   }
 
-  private function pickNewFrameFile(): ?FrameFile
+  private function pickNewFrameFile(): ?FrameFileWithNode
   {
     $usedFileIds = $this->entryMapper->getUsedFileIds($this->frame->getId());
     $frameFiles = $this->frameMapper->getFrameFiles($this->frame);
@@ -145,18 +135,28 @@ class PhotoFrameService
       return !in_array($frameFile->getFileId(), $usedFileIds);
     });
 
-    if (count($availableFrameFiles) === 0) {
-      $this->entryMapper->deleteFrameEntries($this->frame->getId());
-      $availableFrameFiles = $frameFiles;
-    }
-
+    // Sort frame files
     $sortedFrameFiles = $this->sortFrameFilesBySelectionMethod($availableFrameFiles);
-
     if ($this->frame->getFavorNewAdditions()) {
       $sortedFrameFiles = $this->favorNewAdditions($sortedFrameFiles);
     }
 
-    return $sortedFrameFiles[0];
+    // Find the first frame file that has a file node (this is usually just the first)
+    foreach ($sortedFrameFiles as $frameFile) {
+      $node = $this->getFrameFileNode($frameFile);
+      if ($node) {
+        return new FrameFileWithNode($frameFile, $node);
+      }
+    }
+
+    // If none was found, and there are usedFileIds, empty those and try again
+    if (count($usedFileIds) > 0) {
+      $this->entryMapper->deleteFrameEntries($this->frame->getId());
+      return $this->pickNewFrameFile();
+    }
+
+    // If there truly are no frame files with file nodes, it means that there's no image to pick
+    return null;
   }
 
   public function favorNewAdditions($frameFiles)
@@ -207,12 +207,17 @@ class PhotoFrameService
     return $this->frameMapper->getFrameFileById($frame, $fileId);
   }
 
-  public function getFrameFileNode(FrameFile $frameFile): Node
+  private function getFrameFileNode(FrameFile $frameFile): ?Node
   {
-    $nodes = $this->rootFolder
-      ->getUserFolder($frameFile->getUserUid())
-      ->getById($frameFile->getFileId());
+    try {
+      $nodes = $this->rootFolder
+        ->getUserFolder($frameFile->getUserUid())
+        ->getById($frameFile->getFileId());
 
-    return current($nodes);
+      return current($nodes) ?: null;
+    } catch (\Exception $e) {
+      // E.g. the file owner was deleted or their storage is unavailable
+      return null;
+    }
   }
 }
