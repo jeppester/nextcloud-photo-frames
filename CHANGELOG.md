@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Frames no longer get stuck on a photos whose files are inaccessible. Such photos are now ignored.
+- Frames can no longer show photos from shared albums that the frame creator lost access to.
+
 ## [1.9.0] - 2026-09-19
 
 ### Added
