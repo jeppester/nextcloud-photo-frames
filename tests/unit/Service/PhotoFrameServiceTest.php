@@ -299,12 +299,12 @@ class PhotoFrameServiceTest extends TestCase
     $service = new PhotoFrameService($entryMapper, $frameMapper, $rootFolder, $frame);
 
     $frameFiles = [
-      new FrameFile(1, "admin", 'image/jpg', 1600025000, 1700025000),
-      new FrameFile(1, "admin", 'image/jpg', 1600020000, 1700025000),
-      new FrameFile(1, "admin", 'image/jpg', 1600015000, 1700025000),
-      new FrameFile(1, "admin", 'image/jpg', 1600020000, 1700020000),
-      new FrameFile(1, "admin", 'image/jpg', 1600015000, 1700020000),
-      new FrameFile(1, "admin", 'image/jpg', 1600025000, 1700015000),
+      new FrameFile(1, "admin", 'image/jpg', 1600025000, 1700025000, null),
+      new FrameFile(1, "admin", 'image/jpg', 1600020000, 1700025000, null),
+      new FrameFile(1, "admin", 'image/jpg', 1600015000, 1700025000, null),
+      new FrameFile(1, "admin", 'image/jpg', 1600020000, 1700020000, null),
+      new FrameFile(1, "admin", 'image/jpg', 1600015000, 1700020000, null),
+      new FrameFile(1, "admin", 'image/jpg', 1600025000, 1700015000, null),
     ];
 
     $randomized = $frameFiles;
@@ -324,12 +324,12 @@ class PhotoFrameServiceTest extends TestCase
     $service = new PhotoFrameService($entryMapper, $frameMapper, $rootFolder, $frame);
 
     $frameFiles = [
-      new FrameFile(1, "admin", 'image/jpg', 1600025000, 1700015000),
-      new FrameFile(1, "admin", 'image/jpg', 1600015000, 1700020000),
-      new FrameFile(1, "admin", 'image/jpg', 1600020000, 1700020000),
-      new FrameFile(1, "admin", 'image/jpg', 1600015000, 1700025000),
-      new FrameFile(1, "admin", 'image/jpg', 1600020000, 1700025000),
-      new FrameFile(1, "admin", 'image/jpg', 1600025000, 1700025000),
+      new FrameFile(1, "admin", 'image/jpg', 1600025000, 1700015000, null),
+      new FrameFile(1, "admin", 'image/jpg', 1600015000, 1700020000, null),
+      new FrameFile(1, "admin", 'image/jpg', 1600020000, 1700020000, null),
+      new FrameFile(1, "admin", 'image/jpg', 1600015000, 1700025000, null),
+      new FrameFile(1, "admin", 'image/jpg', 1600020000, 1700025000, null),
+      new FrameFile(1, "admin", 'image/jpg', 1600025000, 1700025000, null),
     ];
 
     $randomized = $frameFiles;
@@ -353,16 +353,16 @@ class PhotoFrameServiceTest extends TestCase
     $oneDaySeconds = 3600 * 24;
 
     $notNewlyAdded = [
-      new FrameFile(1, "admin", 'image/jpg', $oneWeekAgo - 5 * $oneDaySeconds, 1600015000),
-      new FrameFile(1, "admin", 'image/jpg', $oneWeekAgo - 4 * $oneDaySeconds, 1600020000),
-      new FrameFile(1, "admin", 'image/jpg', $oneWeekAgo - 2 * $oneDaySeconds, 1600015000),
-      new FrameFile(1, "admin", 'image/jpg', $oneWeekAgo - 5 * $oneDaySeconds, 1600025000),
-      new FrameFile(1, "admin", 'image/jpg', $oneWeekAgo - 3 * $oneDaySeconds, 1600020000),
+      new FrameFile(1, "admin", 'image/jpg', $oneWeekAgo - 5 * $oneDaySeconds, 1600015000, null),
+      new FrameFile(1, "admin", 'image/jpg', $oneWeekAgo - 4 * $oneDaySeconds, 1600020000, null),
+      new FrameFile(1, "admin", 'image/jpg', $oneWeekAgo - 2 * $oneDaySeconds, 1600015000, null),
+      new FrameFile(1, "admin", 'image/jpg', $oneWeekAgo - 5 * $oneDaySeconds, 1600025000, null),
+      new FrameFile(1, "admin", 'image/jpg', $oneWeekAgo - 3 * $oneDaySeconds, 1600020000, null),
     ];
 
     $newlyAdded = [
-      new FrameFile(1, "admin", 'image/jpg', $oneWeekAgo + 2 * $oneDaySeconds, 1600025000),
-      new FrameFile(1, "admin", 'image/jpg', $oneWeekAgo + 1 * $oneDaySeconds, 1600025000),
+      new FrameFile(1, "admin", 'image/jpg', $oneWeekAgo + 2 * $oneDaySeconds, 1600025000, null),
+      new FrameFile(1, "admin", 'image/jpg', $oneWeekAgo + 1 * $oneDaySeconds, 1600025000, null),
     ];
 
     $toSort = [
