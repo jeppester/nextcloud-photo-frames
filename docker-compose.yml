@@ -3,10 +3,13 @@ version: "3.4"
 services:
   nextcloud:
     image: ghcr.io/juliusknorr/nextcloud-dev-php81:latest
+    environment:
+      SERVER_BRANCH: stable32
+      NEXTCLOUD_AUTOINSTALL_APPS: "photos photo_frames"
     ports:
       - 127.0.0.1:8080:80
     volumes:
       - .:/var/www/html/apps-extra/photo_frames
-      - ./photos:/var/www/html/apps/photos
+      - ./docker:/shared:ro
       - /external-storage
       # - ./owncloud.db:/var/www/html/data/owncloud.db

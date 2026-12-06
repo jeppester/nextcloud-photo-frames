@@ -6,7 +6,6 @@
 
 /.php-cs-fixer.cache
 /tests/.phpunit.cache
-photos
 /owncloud.db
 /photo_frames.key
 /build
