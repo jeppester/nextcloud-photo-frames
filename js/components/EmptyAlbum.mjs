@@ -52,10 +52,10 @@ export default function EmptyAlbum() {
   return html`
     <div className=${styles.container}>
       <div className=${styles.message}>
-        <h1 className=${styles.heading}>Album is empty</h1>
+        <h1 className=${styles.heading}>No photos to show</h1>
         <p className=${styles.info}>
-          Add some photos to the album, or pick a different album, then reload
-          the frame.
+          Add some photos to the frame's albums, or pick different albums, then
+          reload the frame.
         </p>
         <button onClick=${() => location.reload()} className=${styles.button}>
           Reload

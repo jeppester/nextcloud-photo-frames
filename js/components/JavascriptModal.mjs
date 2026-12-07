@@ -1,9 +1,6 @@
-import {
-  html,
-  useEffect,
-  useRef,
-} from "../vendor/htm-preact-standalone.min.mjs";
+import { html, useRef } from "../vendor/htm-preact-standalone.min.mjs";
 import { css } from "../vendor/emotion-css.min.mjs";
+import Modal from "./Modal.mjs";
 
 codeInput.registerTemplate(
   "syntax-highlighted",
@@ -12,30 +9,9 @@ codeInput.registerTemplate(
 
 const styles = {
   modal: css`
-    position: fixed;
-    z-index: 2001 /* nextcloud header has 2000 */;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background-color: rgba(0, 0, 0, 0.4);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    .container {
-      background-color: var(--color-main-background);
-      width: calc(100% - 2rem);
-      max-width: 55rem;
-      height: calc(100% - 2rem);
-      max-height: 100rem;
-      padding: 1rem;
-      display: flex;
-      gap: 1rem;
-      flex-direction: column;
-      border-radius: 0.5rem;
-      box-shadow: 0px 10px 50px rgba(0, 0, 0, 0.4);
-    }
+    max-width: 55rem;
+    height: calc(100% - 2rem);
+    max-height: 100rem;
 
     .content {
       display: flex;
@@ -107,16 +83,6 @@ export default function JavascriptModal(props) {
   const codeInputRef = useRef(null);
   const { javascript: initialJavascript, onCancel, onSubmit } = props;
 
-  useEffect(() => {
-    document.body.style.overflow = "hidden";
-    document.body.querySelector("#content").style.position = "static";
-
-    return () => {
-      document.body.style.overflow = "";
-      document.body.querySelector("#content").style.position = "";
-    };
-  }, []);
-
   const getHasUnsavedChanges = () => {
     const textarea = codeInputRef.current.querySelector("textarea");
     return textarea.value !== initialJavascript.replaceAll("\r", "");
@@ -155,74 +121,73 @@ export default function JavascriptModal(props) {
   };
 
   return html`
-    <div
+    <${Modal}
       className=${styles.modal}
-      onClick=${(e) => e.target === e.currentTarget && handleClose(e)}
+      label="Custom JavaScript"
+      onClose=${handleClose}
     >
-      <div className="container">
-        <div className="content">
-          <h3>Custom JavaScript</h3>
+      <div className="content">
+        <h3>Custom JavaScript</h3>
 
-          <p>
-            Your custom script will be executed on${" "}
-            <code class="hljs-string">DOMContentLoaded</code>.
-          </p>
+        <p>
+          Your custom script will be executed on${" "}
+          <code class="hljs-string">DOMContentLoaded</code>.
+        </p>
 
-          <code-input
-            template="syntax-highlighted"
-            language="JavaScript"
-            placeholder="Enter your custom javascript here..."
-            ref=${codeInputRef}
-          >
-            ${initialJavascript}
-          </code-input>
+        <code-input
+          template="syntax-highlighted"
+          language="JavaScript"
+          placeholder="Enter your custom javascript here..."
+          ref=${codeInputRef}
+        >
+          ${initialJavascript}
+        </code-input>
 
-          <p>
-            <strong>Photo Frames</strong> dispatches the following events on
-            ${" "} <code class="hljs-variable">window</code>:
-          </p>
+        <p>
+          <strong>Photo Frames</strong> dispatches the following events on
+          ${" "} <code class="hljs-variable">window</code>:
+        </p>
 
-          <table>
-            <tbody>
-              <tr>
-                <td><code class="hljs-string">pf:image-loadstart</code></td>
-                <td>Image starts loading.</td>
-                <td>reader: file reader</td>
-              </tr>
-              <tr>
-                <td><code class="hljs-string">pf:image-loadend</code></td>
-                <td>Image was loaded and is ready to be shown</td>
-                <td>
-                  reader: file reader<br />
-                  image
-                </td>
-              </tr>
-              <tr>
-                <td><code class="hljs-string">pf:image-fadestart</code></td>
-                <td>
-                  Image started fading in<br />
-                  (not dispatched for first image)
-                </td>
-                <td>image</td>
-              </tr>
-              <tr>
-                <td><code class="hljs-string">pf:image-visible</code></td>
-                <td>Image is shown fully</td>
-                <td>image</td>
-              </tr>
-              <tr>
-                <td><code class="hljs-string">pf:frame-ready</code></td>
-                <td>Frame is ready</td>
-                <td>image: First image or null if empty frame</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div className="actions">
-          <button onClick=${handleCancel}>Cancel</button>
-          <button className="primary" onClick=${handleSubmit}>Save</button>
-        </div>
+        <table>
+          <tbody>
+            <tr>
+              <td><code class="hljs-string">pf:image-loadstart</code></td>
+              <td>Image starts loading.</td>
+              <td>reader: file reader</td>
+            </tr>
+            <tr>
+              <td><code class="hljs-string">pf:image-loadend</code></td>
+              <td>Image was loaded and is ready to be shown</td>
+              <td>
+                reader: file reader<br />
+                image
+              </td>
+            </tr>
+            <tr>
+              <td><code class="hljs-string">pf:image-fadestart</code></td>
+              <td>
+                Image started fading in<br />
+                (not dispatched for first image)
+              </td>
+              <td>image</td>
+            </tr>
+            <tr>
+              <td><code class="hljs-string">pf:image-visible</code></td>
+              <td>Image is shown fully</td>
+              <td>image</td>
+            </tr>
+            <tr>
+              <td><code class="hljs-string">pf:frame-ready</code></td>
+              <td>Frame is ready</td>
+              <td>image: First image or null if empty frame</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-    </div>
+      <div className="actions">
+        <button onClick=${handleCancel}>Cancel</button>
+        <button className="primary" onClick=${handleSubmit}>Save</button>
+      </div>
+    <//>
   `;
 }

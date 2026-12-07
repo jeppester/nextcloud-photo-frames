@@ -2,22 +2,25 @@
 
 declare(strict_types=1);
 
-namespace OCA\PhotoFrames\Db;
+namespace OCA\PhotoFrames\Source;
 
-use PHPUnit\Metadata\Uses;
-
-class FrameFile implements \JsonSerializable
+/**
+ * A file offered by one of a frame's sources, tagged with the id of that source.
+ */
+class SourceFile implements \JsonSerializable
 {
-  public int $fileId;
-  public string $userUid;
-  public string $mimeType;
-  public int $addedAtTimestamp;
+  public readonly int $sourceId;
+  public readonly int $fileId;
+  public readonly string $userUid;
+  public readonly string $mimeType;
+  public readonly int $addedAtTimestamp;
   public int $capturedAtTimestamp;
-  public \DateTime $expiresAt;
   public ?string $place;
+  public \DateTime $expiresAt;
 
-  public function __construct(int $fileId, string $userUid, string $mimeType, int $addedAtTimestamp, int $capturedAtTimestamp, ?string $place)
+  public function __construct(int $sourceId, int $fileId, string $userUid, string $mimeType, int $addedAtTimestamp, int $capturedAtTimestamp, ?string $place = null)
   {
+    $this->sourceId = $sourceId;
     $this->fileId = $fileId;
     $this->userUid = $userUid;
     $this->mimeType = $mimeType;
@@ -26,34 +29,49 @@ class FrameFile implements \JsonSerializable
     $this->place = $place;
   }
 
-  public function getFileId()
+  public function getSourceId(): int
+  {
+    return $this->sourceId;
+  }
+
+  public function getFileId(): int
   {
     return $this->fileId;
   }
 
-  public function getUserUid()
+  public function getUserUid(): string
   {
     return $this->userUid;
   }
 
-  public function getMimeType()
+  public function getMimeType(): string
   {
     return $this->mimeType;
   }
 
-  public function getAddedAtTimestamp()
+  public function getAddedAtTimestamp(): int
   {
     return $this->addedAtTimestamp;
   }
 
-  public function getCapturedAtTimestamp()
+  public function getCapturedAtTimestamp(): int
   {
     return $this->capturedAtTimestamp;
   }
 
-  public function getPlace()
+  public function getPlace(): ?string
   {
     return $this->place;
+  }
+
+  public function setCapturedAtTimestamp(int $capturedAtTimestamp): void
+  {
+    $this->capturedAtTimestamp = $capturedAtTimestamp;
+  }
+
+  public function setPlace(?string $place): void
+  {
+    $this->place = $place;
   }
 
   public function setExpiresAt(\DateTime $expiresAt)

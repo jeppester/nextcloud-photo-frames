@@ -52,7 +52,9 @@ export default function Breadcrumbs(props) {
             `
           )}
         </div>
-        <h2 className=${styles.current}>${current.title}</h2>
+        ${typeof current.title === "string"
+          ? html`<h2 className=${styles.current}>${current.title}</h2>`
+          : current.title}
       </div>
       ${props.children}
     </div>

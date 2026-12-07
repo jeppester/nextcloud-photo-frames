@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Frames can show photos from multiple albums, mixed together, taking turns, or one album at a time
+
 ### Fixed
 
 - Frames no longer get stuck on a photos whose files are inaccessible. Such photos are now ignored.

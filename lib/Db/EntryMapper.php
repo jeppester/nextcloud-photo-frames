@@ -30,11 +30,38 @@ class EntryMapper extends QBMapper
       ->where(
         $qb->expr()->eq('frame_id', $qb->createNamedParameter($frameId, IQueryBuilder::PARAM_INT))
       )
-      ->orderBy('created_at', 'desc')
+      ->orderBy('id', 'desc')
       ->setMaxResults(1);
 
     $entities = $this->findEntities($qb);
     return count($entities) > 0 ? $entities[0] : null;
+  }
+
+  /**
+   * Runs $callback in a transaction holding a lock on the frame's row, so concurrent requests for the same
+   * frame change its entries one at a time.
+   *
+   * The lock is a no-op UPDATE, as `forUpdate()` needs Nextcloud 32.0.7. Nextcloud runs transactions at
+   * READ COMMITTED, so a request that waited for the lock sees the entries the previous holder committed.
+   *
+   * @template T
+   * @param callable(): T $callback
+   * @return T
+   * @throws \Throwable whatever $callback throws, after rolling back
+   */
+  public function withFrameLock(int $frameId, callable $callback): mixed
+  {
+    $this->db->beginTransaction();
+    try {
+      // Matches no row if the frame was just deleted; then there is nothing to serialise
+      $this->db->executeStatement('UPDATE `*PREFIX*photo_frames_frames` SET `id` = `id` WHERE `id` = ?', [$frameId]);
+      $result = $callback();
+      $this->db->commit();
+      return $result;
+    } catch (\Throwable $e) {
+      $this->db->rollBack();
+      throw $e;
+    }
   }
 
   /**
@@ -59,14 +86,16 @@ class EntryMapper extends QBMapper
   /**
    * @param int $fileId
    * @param int $frameId
+   * @param int $sourceId
    * @return Entry
    * @throws Exception
    */
-  public function createEntry(int $fileId, int $frameId): Entry
+  public function createEntry(int $fileId, int $frameId, int $sourceId): Entry
   {
     $entry = new Entry();
     $entry->setFileId($fileId);
     $entry->setFrameId($frameId);
+    $entry->setSourceId($sourceId);
     $timestamp = new DateTime();
     $entry->setCreatedAt($timestamp);
 
@@ -74,18 +103,30 @@ class EntryMapper extends QBMapper
   }
 
   /**
-   * @param string $frameId
-   * @return void
+   * Deletes the frame's entries, or only those belonging to $sourceIds.
+   *
+   * @param int $frameId
+   * @param int[]|null $sourceIds null deletes all of the frame's entries; an empty array deletes nothing
+   * @return int Number of deleted rows
    * @throws Exception
    */
-  public function deleteFrameEntries(int $frameId): void
+  public function deleteFrameEntries(int $frameId, ?array $sourceIds = null): int
   {
+    if ($sourceIds === []) {
+      return 0;
+    }
+
     $qb = $this->db->getQueryBuilder();
 
     $qb->delete($this->getTableName())
       ->where(
         $qb->expr()->eq('frame_id', $qb->createNamedParameter($frameId, IQueryBuilder::PARAM_INT))
       );
-    $qb->executeStatement();
+    if ($sourceIds !== null) {
+      $qb->andWhere(
+        $qb->expr()->in('source_id', $qb->createNamedParameter(array_values($sourceIds), IQueryBuilder::PARAM_INT_ARRAY))
+      );
+    }
+    return $qb->executeStatement();
   }
 }

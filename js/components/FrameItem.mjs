@@ -56,8 +56,15 @@ const styles = {
   `,
 };
 
+const mixingWords = {
+  pool: "Treat selected albums as one big album",
+  alternate: "Take turns between albums",
+  sequential: "One album at a time",
+};
+
 export default function FrameItem(props) {
   const { frame, onShowQRCode, onDelete } = props;
+  const sources = frame.sources || [];
   const iframeContainerRef = useRef();
 
   useEffect(() => {
@@ -102,7 +109,18 @@ export default function FrameItem(props) {
           </button>
         </div>
 
-        <p><strong>Album:</strong> ${frame.albumName}</p>
+        <p>
+          <strong>Albums:</strong>
+          ${" "}
+          ${sources
+            .map(({ label, available }) =>
+              available === false ? `${label} (unavailable)` : label
+            )
+            .join(", ")}
+          ${sources.length >= 2 && mixingWords[frame.sourceMixing]
+            ? ` (${mixingWords[frame.sourceMixing]})`
+            : ""}
+        </p>
 
         <p>
           <strong>Select:</strong>

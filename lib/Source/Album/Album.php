@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace OCA\PhotoFrames\Db;
+namespace OCA\PhotoFrames\Source\Album;
 
 class Album
 {

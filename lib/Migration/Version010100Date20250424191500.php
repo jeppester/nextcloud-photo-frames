@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace OCA\PhotoFrames\Migration;
 
 use Closure;
-use Dba\Connection;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\DB\Types;

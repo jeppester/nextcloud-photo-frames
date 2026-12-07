@@ -9,8 +9,8 @@ use OCP\AppFramework\Db\Entity;
 /**
  * @method string getName()
  * @method string getUserUid()
- * @method int getAlbumId()
  * @method string getShareToken()
+ * @method string getSourceMixing()
  * @method string getSelectionMethod()
  * @method bool getFavorNewAdditions()
  * @method string getRotationUnit()
@@ -28,8 +28,8 @@ use OCP\AppFramework\Db\Entity;
  *
  * @method void setName(string $name)
  * @method void setUserUid(string $userUid)
- * @method void setAlbumId(int $albumId)
  * @method void setShareToken(string $shareToken)
+ * @method void setSourceMixing(string $sourceMixing)
  * @method void setSelectionMethod(string $selectionMethod)
  * @method void setFavorNewAdditions(bool $favorNewAdditions)
  * @method void setRotationUnit(string $rotationUnit)
@@ -51,10 +51,10 @@ class Frame extends Entity
   public $name;
   /** @var int */
   public $userUid;
-  /** @var int */
-  public $albumId;
   /** @var string */
   public $shareToken;
+  /** @var string */
+  public $sourceMixing;
   /** @var string */
   public $selectionMethod;
   /** @var bool */
@@ -84,23 +84,8 @@ class Frame extends Entity
   /** @var string */
   public $javascript;
 
-
-  /** @var string */
-  public $albumName;
-  /** @var array */
   /** @var \DateTimeZone */
   public $timezone;
-
-  public function setAlbumName(string $albumName)
-  {
-    $this->albumName = $albumName;
-  }
-
-  public function getAlbumName()
-  {
-    return $this->albumName;
-  }
-
   public function setTimezone(\DateTimeZone $timezone)
   {
     $this->timezone = $timezone;
@@ -111,12 +96,29 @@ class Frame extends Entity
     return $this->timezone;
   }
 
+  // Typed views of the enum columns. The get*() accessors stay strings, as QBMapper persists through them.
+
+  public function sourceMixing(): SourceMixing
+  {
+    return SourceMixing::parse($this->sourceMixing);
+  }
+
+  public function selectionMethod(): SelectionMethod
+  {
+    return SelectionMethod::parse($this->selectionMethod);
+  }
+
+  public function rotationUnit(): RotationUnit
+  {
+    return RotationUnit::parse($this->rotationUnit);
+  }
+
   public function __construct()
   {
     $this->addType('name', 'string');
     $this->addType('userUid', 'string');
-    $this->addType('albumId', 'integer');
     $this->addType('shareToken', 'string');
+    $this->addType('sourceMixing', 'string');
     $this->addType('selectionMethod', 'string');
     $this->addType('favorNewAdditions', 'bool');
     $this->addType('rotationUnit', 'string');

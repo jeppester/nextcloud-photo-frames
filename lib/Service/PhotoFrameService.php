@@ -7,11 +7,13 @@ namespace OCA\PhotoFrames\Service;
 use OCA\PhotoFrames\Db\Entry;
 use OCA\PhotoFrames\Db\EntryMapper;
 use OCA\PhotoFrames\Db\Frame;
-use OCA\PhotoFrames\Db\FrameFile;
-use OCA\PhotoFrames\Db\FrameFileWithNode;
-use OCA\PhotoFrames\Db\FrameMapper;
+use OCA\PhotoFrames\Db\SourceMixing;
+use OCA\PhotoFrames\Source\FrameSource;
+use OCA\PhotoFrames\Source\SourceFile;
+use OCA\PhotoFrames\Source\SourceFileWithNode;
 use OCP\Files\IRootFolder;
 use OCP\Files\Node;
+use OCP\IPreview;
 
 /**
  * @psalm-suppress UnusedClass
@@ -19,204 +21,253 @@ use OCP\Files\Node;
 class PhotoFrameService
 {
   private EntryMapper $entryMapper;
-  private FrameMapper $frameMapper;
+  private FileMetadataService $fileMetadataService;
   private IRootFolder $rootFolder;
   private Frame $frame;
-  private string $timezone;
+  private IPreview $preview;
+  /** @var FrameSource[] */
+  private array $sources;
+  private RotationSchedule $schedule;
+  private PhotoOrder $photoOrder;
 
+  /**
+   * @param FrameSource[] $sources in position order
+   */
   public function __construct(
     EntryMapper $entryMapper,
-    FrameMapper $frameMapper,
+    FileMetadataService $fileMetadataService,
     IRootFolder $rootFolder,
+    IPreview $preview,
     Frame $frame,
+    array $sources,
   ) {
     $this->entryMapper = $entryMapper;
-    $this->frameMapper = $frameMapper;
+    $this->fileMetadataService = $fileMetadataService;
     $this->rootFolder = $rootFolder;
+    $this->preview = $preview;
     $this->frame = $frame;
+    $this->sources = $sources;
+    $this->schedule = new RotationSchedule($frame);
+    $this->photoOrder = new PhotoOrder($frame);
   }
 
-  public function getCurrentFrameFile(): ?FrameFileWithNode
+  public function getCurrentFrameFile(): ?SourceFileWithNode
   {
-    // Access is checked on save, but a share can be revoked afterwards
-    if (!$this->ownerCanAccessAlbum()) {
-      return null;
+    // Availability is checked on every request, as access can be revoked after saving
+    $sources = array_values(array_filter($this->sources, fn (FrameSource $source) => $source->isAvailable()));
+
+    $frameId = $this->frame->getId();
+
+    $current = $this->currentFrameFile($this->entryMapper->getLatestEntry($frameId), $sources);
+    if ($current) {
+      return $current;
     }
 
-    $latestEntry = $this->entryMapper->getLatestEntry($this->frame->getId());
-
-    if ($latestEntry && !$this->entryExpired($latestEntry)) {
-      $latestFrameFile = $this->getFrameFileById($this->frame, $latestEntry->getFileId());
-      $latestNode = $latestFrameFile ? $this->getFrameFileNode($latestFrameFile) : null;
-
-      // Skip the current photo if its file can no longer be reached
-      if ($latestFrameFile && $latestNode) {
-        $currentFrameFile = new FrameFileWithNode($latestFrameFile, $latestNode);
-        $currentFrameFile->setExpiresAt($this->getEntryExpiry($latestEntry));
-        return $currentFrameFile;
+    // Switch the photo one request at a time, so concurrent requests don't each pick (and reset) on their own
+    return $this->entryMapper->withFrameLock($frameId, function () use ($frameId, $sources): ?SourceFileWithNode {
+      // The request that held the lock before us may have switched the photo already
+      $latestEntry = $this->entryMapper->getLatestEntry($frameId);
+      $current = $this->currentFrameFile($latestEntry, $sources);
+      if ($current) {
+        return $current;
       }
-    }
 
-    $pickedFrameFile = $this->pickNewFrameFile();
-    if (!$pickedFrameFile) {
-      return null;
-    }
+      $pickedFrameFile = $this->pickNewFrameFile($sources, $latestEntry);
+      if (!$pickedFrameFile) {
+        return null;
+      }
 
-    $entry = $this->entryMapper->createEntry($pickedFrameFile->getFileId(), $this->frame->getId());
-    $pickedFrameFile->setExpiresAt($this->getEntryExpiry($entry));
-    return $pickedFrameFile;
-  }
-
-  private function ownerCanAccessAlbum(): bool
-  {
-    return $this->frameMapper->validAlbumForUser($this->frame->getUserUid(), $this->frame->getAlbumId()) !== null;
-  }
-
-  private function entryExpired(Entry $entry): bool
-  {
-    return $this->getEntryExpiry($entry) <= new \DateTime();
-  }
-
-  public function getEntryExpiry(Entry $entry)
-  {
-    $createdAt = (clone $entry->getCreatedAt())->setTimezone($this->frame->getTimezone());
-
-    $startTime = (clone $createdAt)->modify($this->frame->getStartDayAt());
-    $endTime = (clone $startTime)->modify($this->frame->getEndDayAt());
-
-    // For "getEndDayAt" 00:00 means in the evening instead of the morning
-    if ($this->frame->getEndDayAt() === "00:00") {
-      $endTime->modify("+1 day");
-    }
-
-    $unit = $this->frame->getRotationUnit();
-    $rotations = $this->frame->getRotationsPerUnit();
-
-    $unitStart = null;
-    $photoTTL = null;
-
-    switch ($unit) {
-      case FrameMapper::ROTATION_UNIT_DAY:
-        $unitStart = clone $startTime;
-        $photoTTL = ceil(($endTime->getTimestamp() - $startTime->getTimestamp()) / $rotations);
-        break;
-      case FrameMapper::ROTATION_UNIT_HOUR:
-        if ($createdAt <= $startTime) {
-          $unitStart = $startTime;
-        } else {
-          $unitStart = (clone $createdAt)->modify($createdAt->format("G") . ":" . $startTime->format('i'));
-          if ($unitStart >= $createdAt) {
-            $unitStart->modify("-1 hour");
-          }
-        }
-        $photoTTL = ceil(3600 / $rotations);
-        break;
-      case FrameMapper::ROTATION_UNIT_MINUTE:
-        if ($createdAt <= $startTime) {
-          $unitStart = $startTime;
-        } else {
-          $unitStart = clone $createdAt;
-          $unitStart->modify($createdAt->format("G") . ":" . $createdAt->format('i') . ":00");
-        }
-        $photoTTL = ceil(60 / $rotations);
-        break;
-    }
-
-    // Starting from the first rotation time, move forward until we are past the entry's creation time
-    $rotationTime = (clone $unitStart)->modify("+$photoTTL seconds");
-    while ($rotationTime <= $createdAt) {
-      $rotationTime->modify("+$photoTTL seconds");
-    }
-
-    // If we are past the end of the day, show the image until next day
-    if ($rotationTime >= $endTime) {
-      $rotationTime = (clone $startTime)->modify('24:00');
-    }
-
-    return $rotationTime;
-  }
-
-  private function pickNewFrameFile(): ?FrameFileWithNode
-  {
-    $usedFileIds = $this->entryMapper->getUsedFileIds($this->frame->getId());
-    $frameFiles = $this->frameMapper->getFrameFiles($this->frame);
-    $availableFrameFiles = array_filter($frameFiles, function ($frameFile) use ($usedFileIds) {
-      return !in_array($frameFile->getFileId(), $usedFileIds);
+      $entry = $this->entryMapper->createEntry(
+        $pickedFrameFile->getFileId(),
+        $frameId,
+        $pickedFrameFile->getSourceId(),
+      );
+      $pickedFrameFile->setExpiresAt($this->schedule->getEntryExpiry($entry));
+      return $pickedFrameFile;
     });
+  }
 
-    // Sort frame files
-    $sortedFrameFiles = $this->sortFrameFilesBySelectionMethod($availableFrameFiles);
-    if ($this->frame->getFavorNewAdditions()) {
-      $sortedFrameFiles = $this->favorNewAdditions($sortedFrameFiles);
+  /**
+   * The entry's photo, if the entry hasn't expired and its photo can still be shown.
+   *
+   * @param FrameSource[] $sources
+   */
+  private function currentFrameFile(?Entry $entry, array $sources): ?SourceFileWithNode
+  {
+    if (!$entry || $this->schedule->isExpired($entry)) {
+      return null;
     }
 
-    // Find the first frame file that has a file node (this is usually just the first)
-    foreach ($sortedFrameFiles as $frameFile) {
-      $node = $this->getFrameFileNode($frameFile);
-      if ($node) {
-        return new FrameFileWithNode($frameFile, $node);
+    $frameFile = $this->getEntryFrameFile($entry, $sources);
+    $node = $frameFile ? $this->getFrameFileNode($frameFile) : null;
+    if (!$frameFile || !$node) {
+      return null;
+    }
+
+    $this->fileMetadataService->enrich([$frameFile]);
+    $current = new SourceFileWithNode($frameFile, $node);
+    $current->setExpiresAt($this->schedule->getEntryExpiry($entry));
+    return $current;
+  }
+
+  public function isDisplayable(SourceFile $frameFile): bool
+  {
+    $mimeType = $frameFile->getMimeType();
+    return str_starts_with($mimeType, 'image/') && $this->preview->isMimeSupported($mimeType);
+  }
+
+  /**
+   * @param FrameSource[] $sources
+   */
+  private function getEntryFrameFile(Entry $entry, array $sources): ?SourceFile
+  {
+    foreach ($sources as $source) {
+      if ($source->getId() === $entry->getSourceId()) {
+        $frameFile = $source->getFile($entry->getFileId());
+        return $frameFile && $this->isDisplayable($frameFile) ? $frameFile : null;
       }
     }
-
-    // If none was found, and there are usedFileIds, empty those and try again
-    if (count($usedFileIds) > 0) {
-      $this->entryMapper->deleteFrameEntries($this->frame->getId());
-      return $this->pickNewFrameFile();
-    }
-
-    // If there truly are no frame files with file nodes, it means that there's no image to pick
     return null;
   }
 
-  public function favorNewAdditions($frameFiles)
+  /**
+   * @param FrameSource[] $sources available sources in position order
+   */
+  private function pickNewFrameFile(array $sources, ?Entry $latestEntry): ?SourceFileWithNode
   {
-    $newAdditions = [];
-    $rest = [];
-
-    $cutAt = (new \DateTime())->modify('-1 week')->getTimestamp();
-
-    foreach ($frameFiles as $frameFile) {
-      if ($frameFile->getAddedAtTimestamp() > $cutAt) {
-        $newAdditions[] = $frameFile;
-      } else {
-        $rest[] = $frameFile;
+    $latestIndex = -1;
+    if ($latestEntry) {
+      foreach ($sources as $index => $source) {
+        if ($source->getId() === $latestEntry->getSourceId()) {
+          $latestIndex = $index;
+          break;
+        }
       }
     }
 
-    return array_merge($newAdditions, $rest);
-  }
+    switch ($this->frame->sourceMixing()) {
+      case SourceMixing::Alternate:
+        $order = $this->rotatedFrom($sources, $latestIndex + 1);
+        return $this->pickFromSources($order) ?? $this->pickAfterFrameReset($order);
 
-  public function sortFrameFilesBySelectionMethod($frameFiles)
-  {
-    $selectionMethod = $this->frame->getSelectionMethod();
-
-    switch ($selectionMethod) {
-      case FrameMapper::SELECTION_METHOD_LATEST:
-      case FrameMapper::SELECTION_METHOD_OLDEST:
-        usort($frameFiles, function ($a, $b) {
-          $res = $b->getCapturedAtTimestamp() - $a->getCapturedAtTimestamp();
-          if ($res === 0) {
-            $res = $b->getAddedAtTimestamp() - $a->getAddedAtTimestamp();
+      case SourceMixing::Sequential:
+        $order = $sources;
+        if ($latestIndex >= 0) {
+          $current = $sources[$latestIndex];
+          $picked = $this->choose($this->displayableFiles($current), null);
+          if ($picked) {
+            return $picked;
           }
-          return $res;
+          // The current source is exhausted, so it starts over once the others have had their turn
+          $this->entryMapper->deleteFrameEntries($this->frame->getId(), [$current->getId()]);
+          $order = $this->rotatedFrom($sources, $latestIndex + 1);
+        }
+        return $this->pickFromSources($order) ?? $this->pickAfterFrameReset($order);
+
+      case SourceMixing::Pool:
+        $frameId = $this->frame->getId();
+        $candidates = [];
+        foreach ($sources as $source) {
+          foreach ($this->displayableFiles($source) as $frameFile) {
+            // The first source (by position) wins when a file is in several sources
+            if (!isset($candidates[$frameFile->getFileId()])) {
+              $candidates[$frameFile->getFileId()] = $frameFile;
+            }
+          }
+        }
+        return $this->choose(array_values($candidates), function () use ($frameId): bool {
+          $this->entryMapper->deleteFrameEntries($frameId);
+          return true;
         });
-
-        return $selectionMethod === FrameMapper::SELECTION_METHOD_LATEST
-          ? $frameFiles
-          : array_reverse($frameFiles);
-
-      case FrameMapper::SELECTION_METHOD_RANDOM:
-        shuffle($frameFiles);
-        return $frameFiles;
     }
   }
 
-  private function getFrameFileById(Frame $frame, int $fileId): ?FrameFile
+  /**
+   * @param FrameSource[] $sources
+   * @return FrameSource[]
+   */
+  private function rotatedFrom(array $sources, int $start): array
   {
-    return $this->frameMapper->getFrameFileById($frame, $fileId);
+    if (count($sources) === 0) {
+      return [];
+    }
+    $start = $start % count($sources);
+    return array_merge(array_slice($sources, $start), array_slice($sources, 0, $start));
   }
 
-  private function getFrameFileNode(FrameFile $frameFile): ?Node
+  /**
+   * Last resort for alternate and sequential mixing: the available sources' files can all be held by
+   * entries that no available source owns (e.g. a source that was removed or became unavailable).
+   *
+   * @param FrameSource[] $order
+   */
+  private function pickAfterFrameReset(array $order): ?SourceFileWithNode
+  {
+    $frameId = $this->frame->getId();
+    if (count($this->entryMapper->getUsedFileIds($frameId)) === 0) {
+      return null;
+    }
+    $this->entryMapper->deleteFrameEntries($frameId);
+    return $this->pickFromSources($order, false);
+  }
+
+  /**
+   * @param FrameSource[] $order
+   */
+  private function pickFromSources(array $order, bool $allowReset = true): ?SourceFileWithNode
+  {
+    foreach ($order as $source) {
+      $picked = $this->choose(
+        $this->displayableFiles($source),
+        $allowReset ? fn (): bool => $this->entryMapper->deleteFrameEntries($this->frame->getId(), [$source->getId()]) > 0 : null,
+      );
+      if ($picked) {
+        return $picked;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * @return SourceFile[]
+   */
+  private function displayableFiles(FrameSource $source): array
+  {
+    return array_values(array_filter($source->getFiles(), fn (SourceFile $frameFile) => $this->isDisplayable($frameFile)));
+  }
+
+  /**
+   * Picks the best reachable file that has not been shown in the current cycle.
+   *
+   * @param SourceFile[] $candidates
+   * @param (callable(): bool)|null $reset starts a new cycle, returns whether anything was reset
+   */
+  private function choose(array $candidates, ?callable $reset): ?SourceFileWithNode
+  {
+    $usedFileIds = $this->entryMapper->getUsedFileIds($this->frame->getId());
+    $untaken = array_values(array_filter($candidates, function (SourceFile $frameFile) use ($usedFileIds) {
+      return !in_array($frameFile->getFileId(), $usedFileIds);
+    }));
+    $this->fileMetadataService->enrich($untaken);
+
+    // Find the first frame file that has a file node (this is usually just the first)
+    foreach ($this->photoOrder->sort($untaken) as $frameFile) {
+      $node = $this->getFrameFileNode($frameFile);
+      if ($node) {
+        return new SourceFileWithNode($frameFile, $node);
+      }
+    }
+
+    // If none was found, empty the used files of this cycle and try again, once.
+    // Pool mixing only resets when something was used; alternate and sequential mixing when something was deleted.
+    if ($reset && count($usedFileIds) > 0 && $reset()) {
+      return $this->choose($candidates, null);
+    }
+
+    return null;
+  }
+
+  private function getFrameFileNode(SourceFile $frameFile): ?Node
   {
     try {
       $nodes = $this->rootFolder

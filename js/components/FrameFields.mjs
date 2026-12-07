@@ -11,6 +11,7 @@ import nPhotos from "../utils/nPhotos.mjs";
 import Screen from "./Screen.mjs";
 import RadioButtons from "./RadioButtons.mjs";
 import JavascriptModal from "./JavascriptModal.mjs";
+import AddAlbumModal from "./AddAlbumModal.mjs";
 
 const rotationsOptionsForUnit = {
   day: [1, 2, 3, 4, 6, 8, 12],
@@ -36,6 +37,7 @@ const styles = {
 
     > * {
       flex: 1 1 1%;
+      min-width: 0;
     }
 
     input,
@@ -43,22 +45,106 @@ const styles = {
       height: auto;
     }
   `,
-  detailColumns: css`
-    max-width: 30rem;
+  sourcesHeader: css`
     display: flex;
-    gap: 1rem;
-
-    > * {
-      flex: 1 1 1%;
-    }
-
-    input,
-    select {
-      width: 100%;
-    }
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 1.5rem;
+    margin-bottom: 0.6rem;
 
     h3 {
-      margin-top: 0.9rem;
+      margin: 0 !important;
+    }
+  `,
+  addSource: css`
+    margin: 0 !important;
+  `,
+  noSources: css`
+    position: relative;
+    margin: 0 !important;
+  `,
+  linkButton: css`
+    display: inline !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    background: none !important;
+    font: inherit !important;
+    color: var(--color-primary) !important;
+    text-decoration: underline;
+    cursor: pointer;
+  `,
+  // Invisible but focusable, so the browser can show its validation bubble
+  validityInput: css`
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 1px !important;
+    height: 1px !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    opacity: 0;
+    pointer-events: none;
+  `,
+  sourceList: css`
+    list-style: none;
+    margin: 0 0 0.4rem 0 !important;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+
+    li {
+      list-style: none;
+      margin: 0;
+      flex: 0 1 auto;
+      max-width: 100%;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0 0 0 0.85rem;
+      min-height: var(--default-clickable-area, 34px);
+      border-radius: var(--border-radius-large, 10px);
+      background-color: var(--color-background-dark);
+    }
+  `,
+  sourceLabel: css`
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  `,
+  removeSource: css`
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--default-clickable-area) !important;
+    height: var(--default-clickable-area) !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-top-left-radius: 0% !important;
+    border-bottom-left-radius: 0% !important;
+    background: transparent !important;
+    color: var(--color-text-maxcontrast) !important;
+    cursor: pointer;
+
+    svg {
+      width: 0.875rem;
+      height: 0.875rem;
+    }
+
+    &:hover,
+    &:focus-visible {
+      background-color: var(--color-background-hover) !important;
+      color: var(--color-main-text) !important;
     }
   `,
   radioButtons: css`
@@ -147,11 +233,11 @@ const testImagePortrait = {
 export default function FrameFields(props) {
   const { frame, albums, requestToken } = props;
   const startDayAtRef = useRef();
+  const addAlbumRef = useRef();
 
   // Fields
   const [data, setData] = useState({
-    name: frame.name || "",
-    albumId: frame.albumId || "",
+    sourceMixing: frame.sourceMixing || "pool",
     selectionMethod: frame.selectionMethod || "latest",
     favorNewAdditions:
       frame.favorNewAdditions !== null ? frame.favorNewAdditions : false,
@@ -170,7 +256,41 @@ export default function FrameFields(props) {
     javascript: frame.javascript || "",
   });
 
+  const [sources, setSources] = useState(
+    (frame.sources || []).map(({ id, albumId, label, available }) => ({
+      id,
+      albumId,
+      label,
+      available,
+    }))
+  );
+
   const [openedModal, setOpenedModal] = useState(null);
+
+  const usedAlbumIds = sources.map((source) => Number(source.albumId));
+  const availableAlbums = albums.filter(
+    (album) => !usedAlbumIds.includes(Number(album.id))
+  );
+
+  const handleAddAlbum = (albumId) => {
+    const album = albums.find((a) => String(a.id) === String(albumId));
+    setOpenedModal(null);
+    if (!album) return;
+    setSources((prev) => [
+      ...prev,
+      { albumId: Number(album.id), label: album.title, available: true },
+    ]);
+    addAlbumRef.current?.focus()
+  };
+
+  const openAddAlbum = (event) => {
+    event.preventDefault();
+    setOpenedModal("addAlbum");
+  };
+
+  const handleRemoveSource = (index) => {
+    setSources((prev) => prev.filter((_, i) => i !== index));
+  };
 
   const handleInput = ({ target: { name, value, checked, type } }) => {
     setData((prev) => ({
@@ -220,38 +340,114 @@ export default function FrameFields(props) {
       <div>
         <input type="hidden" name="requesttoken" value="${requestToken}" />
 
-        <div className=${styles.detailColumns}>
-          <div>
-            <h3 className=${styles.fieldTitle}>Name</h3>
-            <input
-              name="name"
-              placeholder="Fill in a name"
-              required
-              className=${styles.nameInput}
-              value=${data.name}
-              onInput=${handleInput}
-            />
-          </div>
-
-          <div>
-            <h3 className=${styles.fieldTitle}>Album</h3>
-            <select
-              name="albumId"
-              required
-              value="${data.albumId}"
-              onChange=${handleInput}
+        <div>
+          <div className=${styles.sourcesHeader}>
+            <h3 className=${styles.fieldTitle}>Albums</h3>
+            <button
+              type="button"
+              className=${styles.addSource}
+              title="Add album"
+              onClick=${openAddAlbum}
+              ref=${addAlbumRef}
             >
-              <option value="" disabled>Choose album</option>
-              ${albums.map(
-                (album) => html`
-                  <option key=${album.id} value=${album.id}>
-                    ${album.title}
-                  </option>
-                `
-              )}
-            </select>
+              Add
+            </button>
           </div>
+          ${sources.length === 0 &&
+          html`
+            <p className=${styles.noSources}>
+              <button
+                type="button"
+                className=${styles.linkButton}
+                onClick=${openAddAlbum}
+              >
+                Select an album
+              </button>
+              <input
+                className=${styles.validityInput}
+                tabIndex="-1"
+                aria-hidden="true"
+                required
+              />
+            </p>
+          `}
+          <ul className=${styles.sourceList}>
+            ${sources.map(
+              ({ id, albumId, label, available }, index) => html`
+                <li key=${id ? `s${id}` : `a${albumId}`}>
+                  <span className=${styles.sourceLabel} title=${label}>
+                    ${label}
+                    ${available === false &&
+                    html`<span className=${styles.error}>
+                      ${" "}(unavailable)</span
+                    >`}
+                  </span>
+                  ${id
+                    ? html`<input
+                        type="hidden"
+                        name=${`sources[${index}][id]`}
+                        value=${id}
+                      />`
+                    : html`<input
+                        type="hidden"
+                        name=${`sources[${index}][albumId]`}
+                        value=${albumId}
+                      />`}
+                  <button
+                    type="button"
+                    className=${styles.removeSource}
+                    title=${`Remove ${label}`}
+                    aria-label=${`Remove ${label}`}
+                    onClick=${() => handleRemoveSource(index)}
+                  >
+                    <svg viewBox="0 0 14 14" aria-hidden="true">
+                      <path
+                        d="M2 2 L12 12 M12 2 L2 12"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                      />
+                    </svg>
+                  </button>
+                </li>
+              `
+            )}
+          </ul>
         </div>
+
+        ${sources.length >= 2
+          ? html`
+              <div>
+                <h3 className=${styles.fieldTitle}>How to mix albums</h3>
+                <div className=${styles.radioButtons}>
+                  <${RadioButtons}
+                    name="sourceMixing"
+                    required
+                    onChange=${handleInput}
+                    value=${data.sourceMixing}
+                    options=${[
+                      {
+                        value: "pool",
+                        label: html`<strong>Mix</strong> all albums together`,
+                      },
+                      {
+                        value: "alternate",
+                        label: html`<strong>Take turns</strong> between albums`,
+                      },
+                      {
+                        value: "sequential",
+                        label: html`Show <strong>one album at a time</strong>`,
+                      },
+                    ]}
+                  />
+                </div>
+              </div>
+            `
+          : html`<input
+              type="hidden"
+              name="sourceMixing"
+              value=${data.sourceMixing}
+            />`}
 
         <div>
           <h3 className=${styles.fieldTitle}>Selection method</h3>
@@ -550,6 +746,12 @@ export default function FrameFields(props) {
         </div>
       </div>
 
+      ${openedModal === "addAlbum" &&
+      html`<${AddAlbumModal}
+        albums=${availableAlbums}
+        onCancel=${() => setOpenedModal(null)}
+        onSubmit=${handleAddAlbum}
+      />`}
       ${openedModal === "javascript" &&
       html`<${JavascriptModal}
         javascript=${data.javascript}

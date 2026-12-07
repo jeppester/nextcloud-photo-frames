@@ -6,7 +6,12 @@ namespace OCA\PhotoFrames\Service;
 
 use OCP\IURLGenerator;
 use OCA\PhotoFrames\Db\Frame;
+use OCA\PhotoFrames\Source\Album\AlbumSource;
+use OCA\PhotoFrames\Source\FrameSource;
 
+/**
+ * Shapes frames into the data the frontend components read (FrameItem, FrameFields).
+ */
 class FramePresenterService
 {
   private IURLGenerator $urlGenerator;
@@ -17,9 +22,13 @@ class FramePresenterService
     $this->urlGenerator = $urlGenerator;
   }
 
-  public function presentFrame(Frame $frame)
+  /**
+   * @param FrameSource[] $sources
+   */
+  public function presentFrame(Frame $frame, array $sources = []): array
   {
     $data = (array) $frame;
+    $data['sources'] = array_map(fn(FrameSource $source) => $this->presentSource($source), $sources);
     $data['urls'] = [
       'show' => $this->urlGenerator->linkToRoute('photo_frames.page.photoframe', ['shareToken' => $frame->getShareToken()]),
       'edit' => $this->urlGenerator->linkToRoute('photo_frames.page.edit', ['id' => $frame->getId()]),
@@ -29,10 +38,23 @@ class FramePresenterService
     return $data;
   }
 
-  public function presentFrames(array $frames)
+  /**
+   * Read by FrameFields and FrameItem. FrameFields uses albumId to leave albums that are
+   * already used out of the picker.
+   *
+   * @return array<string, mixed>
+   */
+  public function presentSource(FrameSource $source): array
   {
-    return array_map(function ($frame) {
-      return $this->presentFrame($frame);
-    }, $frames);
+    $kindFields = match (true) {
+      $source instanceof AlbumSource => ['albumId' => $source->getAlbumId()],
+      default => [],
+    };
+
+    return array_merge(
+      ['id' => $source->getId()],
+      $kindFields,
+      ['label' => $source->getLabel(), 'available' => $source->isAvailable()],
+    );
   }
 }

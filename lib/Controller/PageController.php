@@ -9,15 +9,21 @@ use OCA\PhotoFrames\AppInfo\Application;
 use OCA\PhotoFrames\Db\EntryMapper;
 use OCA\PhotoFrames\Db\Frame;
 use OCA\PhotoFrames\Db\FrameMapper;
-use OCA\PhotoFrames\Service\PhotoFrameService;
+use OCA\PhotoFrames\Db\RotationUnit;
+use OCA\PhotoFrames\Db\SelectionMethod;
+use OCA\PhotoFrames\Db\SourceMixing;
+use OCA\PhotoFrames\Db\SourceMapper;
 use OCA\PhotoFrames\Service\FramePresenterService;
+use OCA\PhotoFrames\Service\FileMetadataService;
+use OCA\PhotoFrames\Service\FrameSourceService;
+use OCA\PhotoFrames\Service\PhotoFrameService;
+use OCA\PhotoFrames\Source\Album\AlbumMapper;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\OpenAPI;
 use OCP\AppFramework\Http\Attribute\PublicPage;
-use OCP\AppFramework\Http\ContentSecurityPolicy;
 use OCP\AppFramework\Http\FileDisplayResponse;
 use OCP\AppFramework\Http\NotFoundResponse;
 use OCP\AppFramework\Http\RedirectResponse;
@@ -53,6 +59,10 @@ class PageController extends Controller
   private IDBConnection $db;
   private IAppManager $appManager;
   private FramePresenterService $framePresenter;
+  private FrameSourceService $frameSourceService;
+  private AlbumMapper $albumMapper;
+  private SourceMapper $sourceMapper;
+  private FileMetadataService $fileMetadataService;
 
   private $testedPhotosVersions = [3, 4, 5];
 
@@ -70,6 +80,10 @@ class PageController extends Controller
     IDBConnection $db,
     IAppManager $appManager,
     FramePresenterService $framePresenter,
+    FrameSourceService $frameSourceService,
+    AlbumMapper $albumMapper,
+    SourceMapper $sourceMapper,
+    FileMetadataService $fileMetadataService,
   ) {
     parent::__construct($appName, $request);
     $this->entryMapper = $entryMapper;
@@ -83,6 +97,10 @@ class PageController extends Controller
     $this->db = $db;
     $this->appManager = $appManager;
     $this->framePresenter = $framePresenter;
+    $this->frameSourceService = $frameSourceService;
+    $this->albumMapper = $albumMapper;
+    $this->sourceMapper = $sourceMapper;
+    $this->fileMetadataService = $fileMetadataService;
   }
 
   #[NoCSRFRequired]
@@ -104,8 +122,16 @@ class PageController extends Controller
     try {
       $uid = $this->currentUser->getUID();
       $frames = $this->frameMapper->getAllByUser($uid);
+      $rowsByFrame = $this->sourceMapper->findByFrameIds(array_map(fn($frame) => $frame->getId(), $frames));
+      $presentedFrames = array_map(
+        fn(Frame $frame) => $this->framePresenter->presentFrame(
+          $frame,
+          $this->frameSourceService->forFrame($frame, $rowsByFrame[$frame->getId()] ?? []),
+        ),
+        $frames,
+      );
       $response = $this->renderPage('IndexPage', [
-        'frames' => $this->framePresenter->presentFrames($frames),
+        'frames' => $presentedFrames,
         'urls' => [
           'new' => $this->urlGenerator->linkToRoute('photo_frames.page.new'),
         ],
@@ -136,7 +162,7 @@ class PageController extends Controller
 
       return $this->renderPage('NewPage', [
         'frame' => new Frame(),
-        'albums' => $this->frameMapper->getAvailableAlbums($uid),
+        'albums' => $this->albumMapper->getAvailableAlbums($uid),
         'requestToken' => Util::callRegister(),
         'urls' => [
           'index' => $this->urlGenerator->linkToRoute('photo_frames.page.index'),
@@ -154,25 +180,37 @@ class PageController extends Controller
   public function create(): Response
   {
     try {
+      $uid = $this->currentUser->getUID();
       $params = $this->request->getParams();
-      $this->frameMapper->createFrame(
-        $params['name'],
-        $this->currentUser->getUID(),
-        $this->frameMapper->validAlbumForUser($this->currentUser->getUID(), (int) $params['albumId']),
-        $params['selectionMethod'],
-        (bool) $params['favorNewAdditions'],
-        $params['rotationUnit'],
-        (int) $params['rotationsPerUnit'],
-        $params['startDayAt'],
-        $params['endDayAt'],
-        (bool) $params['showPhotoTimestamp'],
-        (bool) $params['showPhotoPlace'],
-        (bool) $params['showClock'],
-        $params['photoSize'],
-        $params['backgroundType'],
-        $params['backgroundColor'],
-        $params['javascript']
-      );
+      $sources = FrameSourceService::parseSources($params['sources'] ?? null);
+      $this->frameSourceService->validate($uid, $sources);
+
+      $this->db->beginTransaction();
+      try {
+        $frame = $this->frameMapper->createFrame(
+          $params['name'],
+          $uid,
+          SourceMixing::parse($params['sourceMixing'] ?? null),
+          SelectionMethod::parse($params['selectionMethod'] ?? null),
+          (bool) $params['favorNewAdditions'],
+          RotationUnit::parse($params['rotationUnit'] ?? null),
+          (int) $params['rotationsPerUnit'],
+          $params['startDayAt'],
+          $params['endDayAt'],
+          (bool) $params['showPhotoTimestamp'],
+          (bool) $params['showPhotoPlace'],
+          (bool) $params['showClock'],
+          $params['photoSize'],
+          $params['backgroundType'],
+          $params['backgroundColor'],
+          $params['javascript']
+        );
+        $this->sourceMapper->upsertFrameSources($frame->getId(), $sources);
+        $this->db->commit();
+      } catch (\Throwable $e) {
+        $this->db->rollBack();
+        throw $e;
+      }
 
       return new RedirectResponse(redirectURL: $this->urlGenerator->linkToRoute('photo_frames.page.index'));
     } catch (Exception $error) {
@@ -199,8 +237,8 @@ class PageController extends Controller
       $frame = $this->frameMapper->getByUserIdAndFrameId($uid, (int) $id);
 
       return $this->renderPage('EditPage', [
-        'frame' => $this->framePresenter->presentFrame($frame),
-        'albums' => $this->frameMapper->getAvailableAlbums($uid),
+        'frame' => $this->framePresenter->presentFrame($frame, $this->frameSourceService->forFrame($frame)),
+        'albums' => $this->albumMapper->getAvailableAlbums($uid),
         'requestToken' => Util::callRegister(),
         'urls' => [
           'index' => $this->urlGenerator->linkToRoute('photo_frames.page.index'),
@@ -220,26 +258,36 @@ class PageController extends Controller
       $uid = $this->currentUser->getUID();
       $frame = $this->frameMapper->getByUserIdAndFrameId($uid, (int) $id);
       $params = $this->request->getParams();
+      $sources = FrameSourceService::parseSources($params['sources'] ?? null);
+      $this->frameSourceService->validate($uid, $sources);
 
-      $this->frameMapper->updateFrame(
-        $frame,
-        $params['name'],
-        $this->currentUser->getUID(),
-        $this->frameMapper->validAlbumForUser($this->currentUser->getUID(), (int) $params['albumId']),
-        $params['selectionMethod'],
-        (bool) $params['favorNewAdditions'],
-        $params['rotationUnit'],
-        (int) $params['rotationsPerUnit'],
-        $params['startDayAt'],
-        $params['endDayAt'],
-        (bool) $params['showPhotoTimestamp'],
-        (bool) $params['showPhotoPlace'],
-        (bool) $params['showClock'],
-        $params['photoSize'],
-        $params['backgroundType'],
-        $params['backgroundColor'],
-        $params['javascript']
-      );
+      $this->db->beginTransaction();
+      try {
+        $this->frameMapper->updateFrame(
+          $frame,
+          $params['name'],
+          $uid,
+          SourceMixing::parse($params['sourceMixing'] ?? null),
+          SelectionMethod::parse($params['selectionMethod'] ?? null),
+          (bool) $params['favorNewAdditions'],
+          RotationUnit::parse($params['rotationUnit'] ?? null),
+          (int) $params['rotationsPerUnit'],
+          $params['startDayAt'],
+          $params['endDayAt'],
+          (bool) $params['showPhotoTimestamp'],
+          (bool) $params['showPhotoPlace'],
+          (bool) $params['showClock'],
+          $params['photoSize'],
+          $params['backgroundType'],
+          $params['backgroundColor'],
+          $params['javascript']
+        );
+        $this->sourceMapper->upsertFrameSources($frame->getId(), $sources);
+        $this->db->commit();
+      } catch (\Throwable $e) {
+        $this->db->rollBack();
+        throw $e;
+      }
 
       return new RedirectResponse($this->urlGenerator->linkToRoute('photo_frames.page.index'));
     } catch (Exception $error) {
@@ -315,7 +363,14 @@ class PageController extends Controller
     }
 
     try {
-      $service = new PhotoFrameService($this->entryMapper, $this->frameMapper, $this->rootFolder, $frame);
+      $service = new PhotoFrameService(
+        $this->entryMapper,
+        $this->fileMetadataService,
+        $this->rootFolder,
+        $this->preview,
+        $frame,
+        $this->frameSourceService->forFrame($frame),
+      );
       $frameFile = $service->getCurrentFrameFile();
 
       if (!$frameFile) {
